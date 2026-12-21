@@ -227,7 +227,7 @@
       <a href="https://microsoftedge.microsoft.com/addons/detail/0rdck9bnlbp" target="_blank" rel="noopener" title="Edge 商店安装" aria-label="Edge 商店安装">
         <img src="./icons/edge-logo.png" alt="Edge 商店">
       </a>
-      <a data-dl data-dl-static href="./download/Pubmed-IF-Tag-v1.3.3.zip" title="下载扩展 (zip)" aria-label="下载扩展">
+      <a data-dl data-dl-static href="./download/Pubmed-IF-Tag-v1.3.4.zip" title="下载扩展 (zip)" aria-label="下载扩展">
         <img src="./icons/zip.png" alt="下载 zip">
       </a>
       <a href="./search.html" title="在线查期刊分区" aria-label="在线查期刊分区">
@@ -252,7 +252,7 @@
 
 <header>
   <div class="wrap">
-    <h1>在 PubMed 上一眼看到期刊影响因子 <span style="font-size:13px;font-weight:400;color:var(--sub);vertical-align:middle"><b data-ver data-ver-static>v1.3.3</b> · JCR 2025 + 中科院 2025 · MIT</span></h1>
+    <h1>在 PubMed 上一眼看到期刊影响因子 <span style="font-size:13px;font-weight:400;color:var(--sub);vertical-align:middle"><b data-ver data-ver-static>v1.3.4</b> · JCR 2025 + 中科院 2025 · MIT</span></h1>
     <p class="lead">搜索结果自动按 IF 分档着色、筛选、导出，不用再逐个查期刊。数据存本地，断网可用。</p>
     <div class="sellpoints">
       <div class="sp"><div class="head"><div class="ico">🔒</div><b>本地运行</b></div><span>不发请求，不收集数据</span></div>
@@ -260,7 +260,7 @@
       <div class="sp"><div class="head"><div class="ico">🎯</div><b>筛选 + 导出</b></div><span>组合过滤，一键 CSV</span></div>
     </div>
     <div class="btns">
-      <a class="btn btn-primary" data-dl data-dl-static href="./download/Pubmed-IF-Tag-v1.3.3.zip">下载扩展（zip）</a>
+      <a class="btn btn-primary" data-dl data-dl-static href="./download/Pubmed-IF-Tag-v1.3.4.zip">下载扩展（zip）</a>
       <a class="btn btn-ghost" href="./search.html">在线查期刊分区</a>
       <a class="btn btn-ghost" href="https://github.com/lovest117/pubmed-if-tag">GitHub 仓库</a>
     </div>
@@ -390,7 +390,7 @@
         </div>
         <div>
           <label for="bugVer">插件版本（可选）</label>
-          <input id="bugVer" placeholder="v1.3.3" autocomplete="off">
+          <input id="bugVer" placeholder="v1.3.4" autocomplete="off">
         </div>
       </div>
       <div class="actions">
@@ -430,7 +430,7 @@
   <div class="wrap">
     <h2>版本与更新</h2>
     <p class="lead">
-      当前最新 <b data-ver data-ver-static>v1.3.3</b>。商店版自动更新；侧载版需手动换包，插件里点版本号即可检查更新。
+      当前最新 <b data-ver data-ver-static>v1.3.4</b>。商店版自动更新；侧载版需手动换包，插件里点版本号即可检查更新。
     </p>
     <div class="grid">
       <div class="card">
@@ -454,6 +454,7 @@
     <h3 style="font-size:14px;font-weight:600;margin:26px 0 10px">更新详情</h3>
     <table>
       <tbody>
+      <tr><th>v1.3.4</th><td>PubMed 摘要页与 PMC 全文页的引文行现在和搜索页一致：可手动拖选复制连续的「期刊缩写. 年份」（如 <code>Mol Neurobiol. 2024</code>）；IF 徽章移到整条引文行末尾（doi 之后），不再插在刊名与年份之间。</td></tr>
       <tr><th>v1.3.3</th><td>增加了中英文界面本地化（i18n）支持，商店清单可显示中文名称与描述。</td></tr>
       <tr><th>v1.3.2</th><td>修复了摘要页 IF 徽章被插进刊名高亮块内部、导致两个色块重叠并换行的问题；徽章现在紧跟刊名同行显示。感谢 Dr. Xiang 反馈。</td></tr>
       <tr><th>v1.3.1</th><td>修复了徽章悬停信息卡鼠标移走后不消失的问题；增加了筛选条组内多选叠加、按钮悬停中文说明与「?」帮助面板。</td></tr>
@@ -527,7 +528,7 @@
   'use strict';
 
   var REPO = 'lovest117/pubmed-if-tag';
-  var FALLBACK_VER = 'v1.3.3';
+  var FALLBACK_VER = 'v1.3.4';
 
   /* ---------- 版本号：以 version.json 为准，静态值只是兜底 ---------- */
   function applyVersion(v) {

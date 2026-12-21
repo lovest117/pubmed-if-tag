@@ -400,6 +400,238 @@
     return true;
   }
 
+  // ========== 详情页：可拖选的「期刊缩写. 年份」高亮 ==========
+
+  /**
+   * 详情页高亮块：与搜索页 highlightCitation 同一套配色，
+   * 用来把「期刊缩写. 年份」包成一段连续可拖选的文本（复制即得 "Mol Neurobiol. 2024"）
+   */
+  function createDetailHighlightSpan(ifInfo) {
+    const { tint, ink } = getIFColors(ifInfo.if);
+    const hlSpan = document.createElement('span');
+    hlSpan.dataset.pifhHl = 'true';
+    hlSpan.style.cssText = `
+      background: ${tint};
+      color: ${ink};
+      font-weight: 600;
+      border-radius: 3px;
+      padding: 0 3px;
+    `;
+    return hlSpan;
+  }
+
+  /** 取容器内第一个有内容的文本节点 */
+  function firstMeaningfulTextNode(root) {
+    if (!root) return null;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && n.nodeValue.trim()) return n;
+    }
+    return null;
+  }
+
+  /** 清掉搬进高亮块的内联元素首尾缩进空白，避免复制出的文本夹带换行/空格 */
+  function tidyHighlightWhitespace(el) {
+    if (!el) return;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && n.nodeValue.trim()) nodes.push(n);
+    }
+    nodes.forEach(function (node, i) {
+      let v = node.nodeValue.replace(/\s+/g, ' ');
+      if (i === 0) v = v.replace(/^\s+/, '');
+      if (i === nodes.length - 1) v = v.replace(/\s+$/, '');
+      node.nodeValue = v;
+    });
+  }
+
+  /**
+   * 把刊名 <button> 变回普通可拖选文本：
+   *  - pointer-events:none 让拖选可以从刊名第一个字开始（否则在按钮上按下不会起选）
+   *  - 点在刊名上的单击转发给按钮本身，保留 PMC / PubMed 原有的期刊菜单
+   */
+  function makeJournalButtonSelectable(btn, host) {
+    // 按钮文本常带源码换行缩进，先收成干净的刊名，复制出来才不会多空格
+    btn.textContent = (btn.textContent || '').replace(/\s+/g, ' ').trim();
+    btn.style.pointerEvents = 'none';
+    btn.style.backgroundColor = 'transparent';
+    btn.style.color = 'inherit';
+    btn.style.fontWeight = 'inherit';
+    btn.style.borderRadius = '0';
+    btn.style.padding = '0';
+
+    host.addEventListener('click', function (e) {
+      if (e.target === btn) return; // btn.click() 冒泡回来的，不再转发
+      const sel = window.getSelection ? String(window.getSelection()) : '';
+      if (sel.trim()) return;       // 拖选复制时不触发菜单
+      const r = btn.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      btn.click();
+    });
+  }
+
+  /**
+   * PMC 全文页引文行：
+   *   <div class="display-inline-block"><button>Mol Neurobiol</button></div>. 2024 Feb 17;...
+   * 把刊名按钮块和紧随其后的「. 年份」包进同一个高亮块；徽章由调用方后置到行末
+   */
+  function highlightPmcDetailCitation(btn, row, ifInfo) {
+    const wrap = btn.closest('.display-inline-block') || btn;
+    const next = wrap.nextSibling;
+    if (!next || next.nodeType !== 3) return false;
+    const m = next.nodeValue.match(/^(\s*)(\.\s*(?:19|20)\d{2})(?!\d)/);
+    if (!m) return false;
+
+    const parent = wrap.parentNode;
+    const hlSpan = createDetailHighlightSpan(ifInfo);
+    hlSpan.appendChild(wrap); // 先从原位置摘下
+    makeJournalButtonSelectable(btn, hlSpan);
+    hlSpan.appendChild(document.createTextNode(m[2]));
+    tidyHighlightWhitespace(hlSpan);
+
+    next.nodeValue = m[1] + next.nodeValue.slice(m[0].length);
+    parent.insertBefore(hlSpan, next);
+
+    // 徽章后置到引文行末尾（doi 之后），不再夹在刊名和年份中间
+    row.appendChild(createIFBadge(ifInfo));
+    return true;
+  }
+
+  /**
+   * PubMed 摘要页短引文行（.short-citation）：
+   *   <span class="citation-journal">Sci Rep<span>.</span></span>
+   *   <span class="date"><time class="citation-year">2024</time>...</span>
+   * 把刊名与年份合成连续的「Sci Rep. 2024」，月份/句点留在原处，徽章后置到行末
+   */
+  function highlightShortCitation(citEl, ifInfo) {
+    const journalEl = citEl.querySelector('.citation-journal');
+    if (!journalEl) return false;
+    const yearHolder = citEl.querySelector('.date .citation-year, .date time, .citation-year, time');
+    if (!yearHolder) return false;
+
+    const yearNode = firstMeaningfulTextNode(yearHolder);
+    if (!yearNode) return false;
+    const m = yearNode.nodeValue.match(/^(\s*)((?:19|20)\d{2})(?!\d)/);
+    if (!m) return false;
+    const yearStr = m[2];
+    const cutLen = m[0].length;
+
+    const dateEl = yearHolder.closest('.date') || yearHolder.parentElement || citEl;
+    const parent = journalEl.parentNode;
+    const after = journalEl.nextSibling;
+
+    const hlSpan = createDetailHighlightSpan(ifInfo);
+    hlSpan.appendChild(journalEl); // 刊名连同其后的分隔点一起进高亮块
+    hlSpan.appendChild(document.createTextNode(' ' + yearStr));
+    tidyHighlightWhitespace(hlSpan);
+
+    // 年份已移入高亮块，原位置的月份/句点保持原样
+    yearNode.nodeValue = yearNode.nodeValue.slice(cutLen);
+    parent.insertBefore(hlSpan, after);
+
+    // 收掉原来隔在刊名与年份之间的缩进空白，避免年份挪走后剩余句点前多一个空格
+    if (dateEl.parentNode === parent) {
+      let sib = hlSpan.nextSibling;
+      while (sib && sib !== dateEl) {
+        const nextSib = sib.nextSibling;
+        if (sib.nodeType === 3 && !sib.nodeValue.trim()) sib.remove();
+        sib = nextSib;
+      }
+    }
+    let lead = dateEl.firstChild;
+    while (lead && lead !== yearHolder && lead !== yearNode) {
+      const nextLead = lead.nextSibling;
+      if (lead.nodeType === 3 && !lead.nodeValue.trim()) lead.remove();
+      else break;
+      lead = nextLead;
+    }
+    let holderLead = yearHolder.firstChild;
+    while (holderLead && holderLead !== yearNode) {
+      const nextLead = holderLead.nextSibling;
+      if (holderLead.nodeType === 3 && !holderLead.nodeValue.trim()) holderLead.remove();
+      else break;
+      holderLead = nextLead;
+    }
+
+    citEl.appendChild(createIFBadge(ifInfo));
+    return true;
+  }
+
+  /**
+   * PubMed 摘要页展开详情后的完整引文行（.article-source）：
+   *   <div class="journal-actions dropdown-block"><button>Sci Rep</button>…</div>
+   *   <span class="period">. </span><span class="cit">2024 Oct 16;14(1):24241.</span>
+   * 刊名按钮与「. 年份」合成连续高亮文本，卷期页码与 doi 保持原样，徽章后置到行末
+   */
+  function highlightFullArticleSource(citEl, btn, ifInfo) {
+    const periodEl = citEl.querySelector('.period');
+    const citSpan = citEl.querySelector('.cit');
+    if (!periodEl || !citSpan) return false;
+    if (!/^\s*\.\s*$/.test(periodEl.textContent || '')) return false;
+
+    const citNode = firstMeaningfulTextNode(citSpan);
+    if (!citNode) return false;
+    const ym = citNode.nodeValue.match(/^(\s*)((?:19|20)\d{2})(?!\d)/);
+    if (!ym) return false;
+
+    const parent = btn.parentNode;
+    const journalText = (btn.textContent || '').trim();
+    const dotPrefix = /\.$/.test(journalText) ? ' ' : '. ';
+
+    const hlSpan = createDetailHighlightSpan(ifInfo);
+    parent.insertBefore(hlSpan, btn);
+    hlSpan.appendChild(btn);
+    makeJournalButtonSelectable(btn, hlSpan);
+    hlSpan.appendChild(document.createTextNode(dotPrefix + ym[2]));
+    tidyHighlightWhitespace(hlSpan);
+
+    periodEl.textContent = ''; // 句点已并进高亮块
+    citNode.nodeValue = citNode.nodeValue.slice(ym[0].length); // 剩余从空格/月份开始，保持原样
+
+    // .article-source 的外层 .article-citation 还包含后面的 doi / 电子发表日期，
+    // 徽章挂到这一层末尾，才真正落在整条引文（含 doi）之后
+    const badgeHost = citEl.closest('.article-citation') || citEl.parentElement || citEl;
+    badgeHost.appendChild(createIFBadge(ifInfo));
+    return true;
+  }
+
+  /**
+   * 兜底：老结构里刊名是独立文本节点时，把刊名文本与紧随其后的「. 年份」包成高亮块
+   * （找不到紧邻年份时只高亮刊名），徽章仍后置到引文行末尾
+   */
+  function highlightTextNodeCitation(citEl, node, ifInfo) {
+    const parent = node.parentNode;
+    if (!parent) return false;
+    const hasDot = /\.\s*$/.test(node.nodeValue || '');
+
+    let restNode = null;
+    let restMatch = null;
+    const sib = node.nextSibling;
+    if (sib && sib.nodeType === 3) {
+      const re = hasDot ? /^(\s*)((?:19|20)\d{2})(?!\d)/ : /^(\s*)(\.\s*(?:19|20)\d{2})(?!\d)/;
+      const m = sib.nodeValue.match(re);
+      if (m) { restNode = sib; restMatch = m; }
+    }
+
+    const hlSpan = createDetailHighlightSpan(ifInfo);
+    const after = node.nextSibling;
+    hlSpan.appendChild(node); // 先摘下原文本节点
+    if (restNode && restMatch) {
+      let add = restMatch[2];
+      if (hasDot && add.indexOf('.') !== 0) add = ' ' + add;
+      hlSpan.appendChild(document.createTextNode(add));
+      restNode.nodeValue = restMatch[1] + restNode.nodeValue.slice(restMatch[0].length);
+    }
+    tidyHighlightWhitespace(hlSpan);
+    parent.insertBefore(hlSpan, after);
+
+    citEl.appendChild(createIFBadge(ifInfo));
+    return true;
+  }
+
   // ========== 核心处理逻辑 ==========
 
   /**
@@ -466,19 +698,51 @@
   }
 
   /**
-   * 处理文章详情页
-   * DOM结构：div.short-citation > span.date > time.citation-year
-   * 期刊名 "Nat Commun" 是纯文本（不是<a>链接），在short-citation内
+   * 处理文章详情页（PubMed 摘要页）
+   * DOM 结构有两套：
+   *  - 可见短引文 .short-citation：.citation-journal（刊名 + 分隔点）与 .date .citation-year（年份）
+   *  - 展开详情 .article-source：.journal-actions 里的刊名 <button> + .period "." + .cit "年份 卷期页码"
+   * 两套都把「刊名. 年份」包成连续可拖选的高亮文本，徽章后置到引文行末尾
    */
   function processArticleDetailPage() {
-    // 直接找 short-citation 容器
     const citations = document.querySelectorAll('.short-citation, .article-source');
     log('[Pubmed IF Tag][详情页] 找到', citations.length, '个引用容器');
 
     citations.forEach(citEl => {
       if (citEl.querySelector('[data-pifh-badge]')) return;
 
-      // 在引用容器内用TreeWalker找文本节点
+      // 结构一：.short-citation（刊名在 .citation-journal，年份在 .date 里）
+      const journalEl = citEl.querySelector('.citation-journal');
+      if (journalEl) {
+        const journalName = journalEl.textContent.replace(/\s+/g, ' ').trim().replace(/\.+$/, '').trim();
+        const ifInfo = lookupIF(journalName);
+        if (ifInfo) {
+          if (highlightShortCitation(citEl, ifInfo)) return;
+        } else if (cfg().hintMissing &&
+                   looksLikeJournal(journalName) &&
+                   !citEl.querySelector('[data-pifh-missing]')) {
+          const ask = createFeedbackBadge(journalName, currentPmid());
+          journalEl.parentNode.insertBefore(ask, journalEl.nextSibling);
+          return;
+        }
+      }
+
+      // 结构二：.article-source（刊名在期刊下拉按钮里，后跟 .period + .cit）
+      const journalBtn = citEl.querySelector('.journal-actions button, button[aria-controls]');
+      if (journalBtn) {
+        const journalName = (journalBtn.textContent || '').trim();
+        if (journalName && looksLikeJournal(journalName)) {
+          const ifInfo = lookupIF(journalName);
+          if (ifInfo) {
+            if (highlightFullArticleSource(citEl, journalBtn, ifInfo)) return;
+          } else if (cfg().hintMissing && !citEl.querySelector('[data-pifh-missing]')) {
+            journalBtn.parentNode.insertBefore(createFeedbackBadge(journalName, currentPmid()), journalBtn.nextSibling);
+            return;
+          }
+        }
+      }
+
+      // 兜底：老结构里刊名是独立文本节点，用 TreeWalker 找一个像刊名且能查到的文本节点
       const walker = document.createTreeWalker(citEl, NodeFilter.SHOW_TEXT, null);
       let node;
       while ((node = walker.nextNode())) {
@@ -486,11 +750,9 @@
         if (!text || text.length < 3 || text.length > 80) continue;
         if (text.split(' ').length > 8) continue;
 
-        // 去掉末尾的点
         const cleanText = text.replace(/\.+$/, '').trim();
         const ifInfo = lookupIF(cleanText);
         if (!ifInfo) {
-          // 查不到：只有像期刊名时才给一个问号，且每个引用容器最多一个，避免满屏提示
           if (cfg().hintMissing &&
               looksLikeJournal(cleanText) &&
               !citEl.querySelector('[data-pifh-missing]')) {
@@ -500,29 +762,14 @@
           continue;
         }
 
-        const { tint, ink } = getIFColors(ifInfo.if);
-
-        // 把期刊名文本节点包进一个高亮 span（而不是给父元素上背景色，
-        // 否则父元素可能是 button/inline-block，兄弟节点插入会导致换行，
-        // 且背景会把 badge 也包进去）
-        const parent = node.parentElement;
-        const hlSpan = document.createElement('span');
-        hlSpan.dataset.pifhHl = 'true';
-        hlSpan.textContent = node.textContent;
-        hlSpan.style.cssText = `background:${tint};color:${ink};font-weight:600;border-radius:3px;padding:0 3px;`;
-        parent.replaceChild(hlSpan, node);
-
-        // 徽章紧跟高亮 span 后面，两者都在行内
-        const badge = createIFBadge(ifInfo);
-        badge.style.marginLeft = '4px';
-        hlSpan.parentNode.insertBefore(badge, hlSpan.nextSibling);
+        highlightTextNodeCitation(citEl, node, ifInfo);
         break; // 每个引用容器只处理第一个匹配
       }
     });
 
-    // 兜底：如果short-citation方式没找到，直接扫描页面文本
+    // 兜底：如果引文容器方式没找到，直接扫描页面文本
     if (!document.querySelector('[data-pifh-badge]')) {
-      log('[Pubmed IF Tag][详情页] short-citation未找到，扫描全页文本节点');
+      log('[Pubmed IF Tag][详情页] 引文容器未命中，扫描全页文本节点');
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
       let node;
       while ((node = walker.nextNode())) {
@@ -542,15 +789,7 @@
         if (!/(19|20)\d{2}/.test(sibText)) continue;
 
         log('[Pubmed IF Tag][详情页] 全页扫描找到期刊:', cleanText, 'IF=' + ifInfo.if);
-        const { tint, ink } = getIFColors(ifInfo.if);
-        const hlSpan = document.createElement('span');
-        hlSpan.dataset.pifhHl = 'true';
-        hlSpan.textContent = node.textContent;
-        hlSpan.style.cssText = `background:${tint};color:${ink};font-weight:600;border-radius:3px;padding:0 3px;`;
-        parent.replaceChild(hlSpan, node);
-        const badge = createIFBadge(ifInfo);
-        badge.style.marginLeft = '4px';
-        hlSpan.parentNode.insertBefore(badge, hlSpan.nextSibling);
+        highlightTextNodeCitation(parent, node, ifInfo);
         break;
       }
     }
@@ -617,17 +856,17 @@
       }
       if (!row || !/(19|20)\d{2}/.test(row.textContent || '')) continue;
 
+      // 把刊名按钮与紧随其后的「. 年份」包成连续可选中文本，徽章后置到行末
+      if (highlightPmcDetailCitation(btn, row, ifInfo)) return;
+
+      // 找不到紧邻的「. 年份」时保持只高亮刊名，徽章仍后置到行末
       const { tint, ink } = getIFColors(ifInfo.if);
       btn.style.backgroundColor = tint;
       btn.style.color = ink;
       btn.style.fontWeight = '600';
       btn.style.borderRadius = '3px';
       btn.style.padding = '0 3px';
-
-      const wrap = btn.closest('.display-inline-block') || btn;
-      const badge = createIFBadge(ifInfo);
-      badge.style.marginLeft = '4px';
-      wrap.parentNode.insertBefore(badge, wrap.nextSibling);
+      row.appendChild(createIFBadge(ifInfo));
       return;
     }
 
