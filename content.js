@@ -807,6 +807,33 @@
    * PMC 搜索结果页：每条结果的刊名在 .citation-part 文本开头，形如
    * "J Investig Med High Impact Case Rep. 2021 Jan-Dec;9:2324709621990768. doi: ..."
    */
+  /**
+   * 从 PMC 搜索结果的 .citation-part 解析刊名
+   * 优先取 <b> 刊名（如 "<b>Neurobiol Aging</b>. Author manuscript. 2014."），
+   * 退化到纯文本时再从 "刊名. Author manuscript. 年份" 中剥掉 Author manuscript 片段
+   */
+  function extractPmcSearchJournalName(el, split) {
+    const b = el.querySelector('b');
+    if (b) {
+      const label = (b.textContent || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
+      if (label) return label;
+    }
+    let source = split ? split.highlight : '';
+    if (!source) {
+      // 纯文本未匹配到「刊名. 年份」时，剥掉 Author manuscript（兼容大小写与有无句点）再试
+      const raw = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const normalized = raw.replace(/(?:\.\s*)?Author\s+manuscript\.?\s+((?:19|20)\d{2})/i, '. $1');
+      const reparsed = splitCitationForHighlight(normalized);
+      if (reparsed) source = reparsed.highlight;
+    }
+    if (!source) return '';
+    return source
+      .replace(/\.\s+(?:19|20)\d{2}$/, '')
+      .replace(/(?:\.\s*)?Author\s+manuscript\.?\s*$/i, '')
+      .replace(/\.+$/, '')
+      .trim();
+  }
+
   function processPmcSearchPage() {
     if (!cfg().showSearch) return;
 
@@ -816,16 +843,17 @@
 
       const text = el.textContent || '';
       const split = splitCitationForHighlight(text);     // → { highlight: "刊名. 2021", rest: ... }
-      if (!split) return;
 
-      const name = split.highlight.replace(/\.\s+(?:19|20)\d{2}$/, '').trim();
+      const name = extractPmcSearchJournalName(el, split);
       if (!name || name.length > 60 || !looksLikeJournal(name)) return;
 
       const ifInfo = lookupIF(name);
       if (!ifInfo) return;
 
-      // 这一行若带链接等子元素，重建会破坏结构，只在行尾挂徽章
-      if (el.children.length > 0) {
+      const authorManuscript = /Author\s+manuscript/i.test(text);
+      // 这一行若带链接等子元素，重建会破坏结构，只在行尾挂徽章；
+      // Author manuscript 引文的 Highlight 会夹带该短语，也保持原结构只挂徽章
+      if (el.children.length > 0 || authorManuscript) {
         el.appendChild(document.createTextNode(' '));
         el.appendChild(createIFBadge(ifInfo));
         return;
