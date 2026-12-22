@@ -834,6 +834,76 @@
       .trim();
   }
 
+  /**
+   * .citation-part 是否足够简单、可以安全重建
+   * 只允许纯文本或单个 <b> 刊名（PMC 的真实结构）；出现链接等复杂子元素时退回只挂徽章
+   */
+  function isSimplePmcSearchCitation(el) {
+    if (el.children.length > 1) return false;
+    if (el.children.length === 1) {
+      const child = el.children[0];
+      if (child.tagName !== 'B' || child.children.length > 0) return false;
+    }
+    return true;
+  }
+
+  /**
+   * 解析 PMC 搜索页引文为「刊名缩写. 年份」高亮块 + 其余文本
+   * 例: "Cell Rep. Author manuscript. 2017 Jan 3;18(1):161-173. doi: ..."
+   *  → highlight "Cell Rep. 2017", rest " Author manuscript. Jan 3;18(1):161-173. doi: ..."
+   * 普通格式 "Neurobiol Aging. 2016 Dec 21;52:1-11..." 由 highlightCitation 处理
+   */
+  function parsePmcSearchCitation(text, name) {
+    const raw = String(text || '').replace(/\s+/g, ' ').trim();
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('^' + esc + '\\.?\\s*(?:(Author\\s+manuscript)\\.?\\s*)?((?:19|20)\\d{2})', 'i');
+    const m = raw.match(re);
+    if (!m) return null;
+
+    const year = m[2];
+    const afterYear = raw.slice(m[0].length);
+    let rest = afterYear;
+    if (m[1]) {
+      const amText = m[1].replace(/\s+/g, ' ') + '.';
+      let tail = afterYear;
+      if (tail === '.') {
+        tail = '';
+      } else if (/^\s+\.(\s|$)/.test(tail)) {
+        tail = tail.replace(/^\s+\./, ' ');
+      }
+      rest = ' ' + amText + tail;
+    }
+    return { highlight: name + '. ' + year, rest: rest };
+  }
+
+  /**
+   * 重建 PMC 搜索页的 Author manuscript 引文：
+   * 高亮块只包「刊名缩写. 年份」，Author manuscript. 与其余引文保持在条目中可见
+   */
+  function highlightPmcSearchAuthorManuscript(el, ifInfo, parts) {
+    if (el.querySelector('[data-pifh-hl]')) return true;
+    const existingBadge = el.querySelector('[data-pifh-badge]');
+    const { tint, ink } = getIFColors(ifInfo.if);
+
+    el.innerHTML = '';
+    const hlSpan = document.createElement('span');
+    hlSpan.dataset.pifhHl = 'true';
+    hlSpan.textContent = parts.highlight;
+    hlSpan.style.cssText = `
+      background: ${tint};
+      color: ${ink};
+      font-weight: 600;
+      border-radius: 3px;
+      padding: 0 3px;
+      margin: 0 -2px;
+    `;
+    el.appendChild(hlSpan);
+    if (parts.rest) el.appendChild(document.createTextNode(parts.rest));
+    el.appendChild(document.createTextNode(' '));
+    el.appendChild(existingBadge || createIFBadge(ifInfo));
+    return true;
+  }
+
   function processPmcSearchPage() {
     if (!cfg().showSearch) return;
 
@@ -850,15 +920,31 @@
       const ifInfo = lookupIF(name);
       if (!ifInfo) return;
 
+      const simple = isSimplePmcSearchCitation(el);
       const authorManuscript = /Author\s+manuscript/i.test(text);
-      // 这一行若带链接等子元素，重建会破坏结构，只在行尾挂徽章；
-      // Author manuscript 引文的 Highlight 会夹带该短语，也保持原结构只挂徽章
-      if (el.children.length > 0 || authorManuscript) {
+
+      if (authorManuscript) {
+        // 复杂子元素（链接等）不重建，安全退化只挂徽章
+        if (simple) {
+          const parts = parsePmcSearchCitation(text, name);
+          if (parts) {
+            highlightPmcSearchAuthorManuscript(el, ifInfo, parts);
+            return;
+          }
+        }
         el.appendChild(document.createTextNode(' '));
         el.appendChild(createIFBadge(ifInfo));
         return;
       }
-      highlightCitation(el, ifInfo);
+
+      // 普通引文：纯文本或只有一个 <b> 刊名时重建高亮；复杂子元素只挂徽章
+      if (simple) {
+        // 源码里 <b> 前后可能带换行/双空格（如 ".  2016."），先收成干净文本再重建
+        el.textContent = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (highlightCitation(el, ifInfo)) return;
+      }
+      el.appendChild(document.createTextNode(' '));
+      el.appendChild(createIFBadge(ifInfo));
     });
   }
 
